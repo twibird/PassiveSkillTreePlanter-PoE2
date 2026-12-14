@@ -23,7 +23,7 @@ public class PassiveSkillTreePlanterSettings : ISettings
     public string LastSelectedAtlasUrl { get; set; }
 
     [IgnoreMenu]
-    public string TreeDataVersion { get; set; } = "0_5";
+    public string TreeDataVersion { get; set; } = "1_0";
 
     [Menu("Ignore campaign bonuses", "Allocated passives that aren't part of the passive tree (e.g. Fire Tattoo of Ngamahu) aren't drawn, counted as wrong, refunded or exported")]
     public ToggleNode IgnoreCampaignBonuses { get; set; } = new ToggleNode(true);

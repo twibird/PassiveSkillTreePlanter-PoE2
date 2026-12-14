@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -39,7 +40,10 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
     }
 
     private const string SkillTreeDataFile = "SkillTreeData.json";
-    private const string PobTreeJsonUrlFormat = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src/TreeData/{0}/tree.json";
+    private const string PobTreeDataUrlFormat = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src/TreeData/{0}/{1}";
+
+    // PoB2 stopped shipping tree.json with 1_0; tree.lua has the same data
+    private static readonly string[] PobTreeDataFiles = ["tree.json", "tree.lua"];
     private const string SkillTreeDir = "Builds";
     private static readonly TimeSpan ElementCacheLifetime = TimeSpan.FromSeconds(10);
 
@@ -400,7 +404,7 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
         }
     }
 
-    internal static string FindLocalPobTreeJson(string preferredVersion)
+    internal static string FindLocalPobTreeData(string preferredVersion)
     {
         var root = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Path of Building Community (PoE2)", "TreeData");
         if (!Directory.Exists(root))
@@ -408,22 +412,20 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
             return null;
         }
 
-        if (!string.IsNullOrWhiteSpace(preferredVersion))
+        string FindIn(string dir) => PobTreeDataFiles.Select(f => Path.Join(dir, f)).FirstOrDefault(File.Exists);
+
+        if (!string.IsNullOrWhiteSpace(preferredVersion) && FindIn(Path.Join(root, preferredVersion.Trim())) is { } preferred)
         {
-            var preferred = Path.Join(root, preferredVersion.Trim(), "tree.json");
-            if (File.Exists(preferred))
-            {
-                return preferred;
-            }
+            return preferred;
         }
 
         return Directory.GetDirectories(root)
             .Select(dir => (dir, match: Regex.Match(Path.GetFileName(dir), @"^(\d+)_(\d+)$")))
-            .Where(x => x.match.Success && File.Exists(Path.Join(x.dir, "tree.json")))
+            .Where(x => x.match.Success)
             .OrderByDescending(x => int.Parse(x.match.Groups[1].Value))
             .ThenByDescending(x => int.Parse(x.match.Groups[2].Value))
-            .Select(x => Path.Join(x.dir, "tree.json"))
-            .FirstOrDefault();
+            .Select(x => FindIn(x.dir))
+            .FirstOrDefault(x => x != null);
     }
 
     internal void QueueTreeDataUpdate(Func<CancellationToken, Task<string>> jsonSource, string description)
@@ -440,6 +442,11 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
                 var json = await jsonSource(cts.Token).ConfigureAwait(false);
+                if (LuaTableReader.LooksLikeLua(json))
+                {
+                    json = LuaTableReader.Parse(json).ToString(Newtonsoft.Json.Formatting.None);
+                }
+
                 var decoded = PoeTreeData.Decode(json, UserTreeDataPath);
                 if (decoded.SkillNodes.Count == 0)
                 {
@@ -463,13 +470,25 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
 
     internal void DownloadPobTreeData(string version)
     {
-        var url = string.Format(PobTreeJsonUrlFormat, version.Trim());
+        version = version.Trim();
         QueueTreeDataUpdate(async token =>
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
             http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "PassiveSkillTreePlanter (ExileCore2 plugin)");
-            return await http.GetStringAsync(url, token).ConfigureAwait(false);
-        }, $"Downloading {url}");
+            foreach (var file in PobTreeDataFiles)
+            {
+                using var response = await http.GetAsync(string.Format(PobTreeDataUrlFormat, version, file), token).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    continue;
+                }
+
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+            }
+
+            throw new FileNotFoundException($"PoB2 has no tree data for version {version} ({string.Join(" or ", PobTreeDataFiles)})");
+        }, $"Downloading PoB2 tree data {version}");
     }
 
     internal void ImportTreeDataFile(string path)

@@ -116,7 +116,7 @@ internal sealed class PassiveSkillTreePlanterSettingsMenu
     private void DrawTreeDataTab()
     {
         ImGui.PushTextWrapPos(0);
-        ImGui.TextUnformatted("The passive tree layout comes from Path of Building (PoE2)'s tree.json. " +
+        ImGui.TextUnformatted("The passive tree layout comes from Path of Building (PoE2)'s tree data (tree.json, or tree.lua from 1_0 on). " +
                               "It is used for the connection lines, node names and the path editor; rings are drawn on the in-game nodes directly. " +
                               "The atlas tree has no public data export, so it only gets rings (no lines).");
         ImGui.Spacing();
@@ -127,18 +127,18 @@ internal sealed class PassiveSkillTreePlanterSettingsMenu
 
         _treeDataVersion ??= Settings.TreeDataVersion;
         ImGui.SetNextItemWidth(100);
-        if (ImGui.InputText("PoB tree version (e.g. 0_5)", ref _treeDataVersion, 16))
+        if (ImGui.InputText("PoB tree version (e.g. 1_0)", ref _treeDataVersion, 16))
         {
             Settings.TreeDataVersion = _treeDataVersion.Trim();
         }
 
         ImGui.BeginDisabled(_plugin.TreeDataDownloadBusy || string.IsNullOrWhiteSpace(_treeDataVersion));
-        if (ImGui.Button($"Download tree.json {_treeDataVersion} from PoB2 GitHub"))
+        if (ImGui.Button($"Download tree data {_treeDataVersion} from PoB2 GitHub"))
         {
             _plugin.DownloadPobTreeData(_treeDataVersion);
         }
 
-        var localPob = PassiveSkillTreePlanter.FindLocalPobTreeJson(_treeDataVersion);
+        var localPob = PassiveSkillTreePlanter.FindLocalPobTreeData(_treeDataVersion);
         ImGui.BeginDisabled(localPob == null);
         if (ImGui.Button("Import from local Path of Building (PoE2) install"))
         {

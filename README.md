@@ -49,8 +49,9 @@ Click nodes to mark them; the plugin finds a short path connecting all of them a
 
 Rings are drawn on the game's own node elements. Connection lines, arcs and the path editor use the PoE2 tree
 layout from [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s
-`tree.json`. A copy of it ships in `data/`. After a game patch, use the **Tree data** tab to download the new
-version from GitHub or import it from a local PoB2 install.
+tree data. A copy of the 1_0 tree ships in `data/`. After a game patch, use the **Tree data** tab to download the
+new version from GitHub or import it from a local PoB2 install. From 1_0 on PoB2 only ships `tree.lua` (no
+`tree.json`); the plugin reads either and stores it as JSON.
 
 The PoE2 atlas tree has no public data export, so it gets rings but no lines.
 
