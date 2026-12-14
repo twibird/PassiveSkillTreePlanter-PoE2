@@ -98,6 +98,12 @@ internal sealed class PassiveSkillTreePlanterSettingsMenu
             ImGui.EndTabItem();
         }
 
+        if (ImGui.BeginTabItem("Campaign bonuses"))
+        {
+            DrawCampaignBonusesTab();
+            ImGui.EndTabItem();
+        }
+
         if (ImGui.BeginTabItem("Settings"))
         {
             drawCorePluginSettings();
@@ -157,6 +163,84 @@ internal sealed class PassiveSkillTreePlanterSettingsMenu
         if (ImGui.Button("Open PathOfBuilding-PoE2 TreeData on GitHub"))
         {
             Process.Start(new ProcessStartInfo("https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/dev/src/TreeData") { UseShellExecute = true });
+        }
+    }
+
+    private void DrawCampaignBonusesTab()
+    {
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextUnformatted("Permanent campaign rewards (e.g. Fire Tattoo of Ngamahu: +5 Strength or +5% Fire Resistance) are listed " +
+                              "with your allocated passives. With this on they are left out of the overlay, the wrong node count, " +
+                              "Operate tree and \"Export current character tree\". Nodes that are part of the loaded tree are never filtered.");
+        ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+
+        var ignore = Settings.IgnoreCampaignBonuses.Value;
+        if (ImGui.Checkbox("Ignore campaign bonuses", ref ignore))
+        {
+            Settings.IgnoreCampaignBonuses.Value = ignore;
+        }
+
+        var patterns = Settings.CampaignBonusNamePatterns ?? "";
+        if (ImGui.InputText("Name patterns", ref patterns, 1024))
+        {
+            Settings.CampaignBonusNamePatterns = patterns;
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip("Comma separated, case-insensitive. Allocated passives whose in-game name contains one of these count as campaign bonuses.\n" +
+                             "Passives that aren't on the passive tree (missing from tree.json) always count as bonuses.");
+        }
+
+        ImGui.Separator();
+        List<(ushort Id, string Name, string Reason)> bonuses;
+        try
+        {
+            bonuses = _plugin.GetCurrentCharacterNodes()
+                .Select(id => (id, name: _plugin.GetGamePassiveName(id), reason: _plugin.GetCampaignBonusReason(id)))
+                .Where(x => x.reason != null)
+                .OrderBy(x => x.name)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            ImGui.TextDisabled($"Can't read your allocated passives: {ex.Message}");
+            return;
+        }
+
+        if (bonuses.Count == 0)
+        {
+            ImGui.TextDisabled("No campaign bonuses detected among your allocated passives.");
+            return;
+        }
+
+        ImGui.Text($"Detected on this character ({bonuses.Count}):");
+        if (ImGui.BeginTable("CampaignBonuses", 3, TableFlags))
+        {
+            ImGui.TableSetupColumn("Id", ImGuiTableColumnFlags.WidthFixed, 60);
+            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Why", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableHeadersRow();
+            foreach (var (id, name, reason) in bonuses)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableSetColumnIndex(0);
+                ImGui.Text(id.ToString());
+                ImGui.TableSetColumnIndex(1);
+                ImGui.TextUnformatted(string.IsNullOrEmpty(name) ? "(unknown)" : name);
+                ImGui.TableSetColumnIndex(2);
+                ImGui.TextUnformatted(reason);
+            }
+
+            ImGui.EndTable();
+        }
+
+        if (_plugin.SkillTreeData.IsLoaded && bonuses.Any(b => b.Reason.StartsWith("not on")))
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextDisabled("If a real tree node shows up here, the tree data is older than the game; update it in the Tree data tab.");
+            ImGui.PopTextWrapPos();
         }
     }
 
@@ -389,7 +473,7 @@ internal sealed class PassiveSkillTreePlanterSettingsMenu
             trees.Add(new TreeConfig.Tree
             {
                 Tag = "Current character tree",
-                SkillTreeUrl = PathOfExileUrlDecoder.Encode(_plugin.GetCurrentCharacterNodes(), ESkillTreeType.Character),
+                SkillTreeUrl = PathOfExileUrlDecoder.Encode(_plugin.GetCurrentCharacterNodesForExport(), ESkillTreeType.Character),
             });
             _plugin.EditBuildData.Modified = true;
         }

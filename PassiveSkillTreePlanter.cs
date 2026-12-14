@@ -263,6 +263,105 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
     internal HashSet<ushort> GetCurrentCharacterNodes() => GameController.Game.IngameState.ServerData.PassiveSkillIds.ToHashSet();
     internal HashSet<ushort> GetCurrentAtlasNodes() => GameController.Game.IngameState.ServerData.AtlasPassiveSkillIds.ToHashSet();
 
+    /// <summary>Current character tree without campaign bonuses, for saving into a build</summary>
+    internal HashSet<ushort> GetCurrentCharacterNodesForExport()
+    {
+        var nodes = GetCurrentCharacterNodes();
+        RemoveCampaignBonuses(nodes, new HashSet<ushort>());
+        return nodes;
+    }
+
+    #endregion
+
+    #region Campaign bonuses
+
+    private readonly Dictionary<ushort, string> _gamePassiveNames = new();
+    private string _bonusPatternSource;
+    private string[] _bonusPatterns = [];
+
+    internal string GetGamePassiveName(ushort id)
+    {
+        if (_gamePassiveNames.TryGetValue(id, out var name))
+        {
+            return name;
+        }
+
+        try
+        {
+            name = GameController.Files.PassiveSkills.GetPassiveSkillByPassiveId(id)?.Name;
+        }
+        catch
+        {
+            name = null;
+        }
+
+        // don't cache misses: the files may not be loaded yet
+        if (!string.IsNullOrEmpty(name))
+        {
+            _gamePassiveNames[id] = name;
+        }
+
+        return name ?? "";
+    }
+
+    private string[] BonusNamePatterns
+    {
+        get
+        {
+            if (!ReferenceEquals(_bonusPatternSource, Settings.CampaignBonusNamePatterns))
+            {
+                _bonusPatternSource = Settings.CampaignBonusNamePatterns;
+                _bonusPatterns = (_bonusPatternSource ?? "")
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            }
+
+            return _bonusPatterns;
+        }
+    }
+
+    /// <summary>
+    /// Why an allocated passive counts as a campaign bonus (quest rewards such as the Tattoos of the Ancestors),
+    /// or null if it's a regular tree node. Bonuses aren't nodes of the passive graph, so they're missing from tree.json;
+    /// the name patterns are a fallback in case a bonus ever shows up in the tree data.
+    /// </summary>
+    internal string GetCampaignBonusReason(ushort id)
+    {
+        if (_skillTreeData is { IsLoaded: true } && !_skillTreeData.SkillNodes.ContainsKey(id))
+        {
+            return "not on the passive tree";
+        }
+
+        var patterns = BonusNamePatterns;
+        if (patterns.Length > 0)
+        {
+            var name = GetGamePassiveName(id);
+            var pattern = patterns.FirstOrDefault(p => name.Contains(p, StringComparison.OrdinalIgnoreCase));
+            if (pattern != null)
+            {
+                return $"name contains \"{pattern}\"";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Removes campaign bonuses from the allocated set. Nodes that are part of the plan are always kept.</summary>
+    /// <returns>number of nodes removed</returns>
+    internal int RemoveCampaignBonuses(HashSet<ushort> allocatedNodeIds, IReadOnlySet<ushort> targetNodeIds)
+    {
+        if (!Settings.IgnoreCampaignBonuses)
+        {
+            return 0;
+        }
+
+        return allocatedNodeIds.RemoveWhere(id => !targetNodeIds.Contains(id) && GetCampaignBonusReason(id) != null);
+    }
+
+    public override void AreaChange(AreaInstance area)
+    {
+        _gamePassiveNames.Clear();
+    }
+
     #endregion
 
     #region Tree data
@@ -467,6 +566,8 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
             allocatedNodeIds.RemoveWhere(id => treeData.SkillNodes.TryGetValue(id, out var n) && n.IsIgnored);
         }
 
+        var ignoredBonuses = type == ESkillTreeType.Character ? RemoveCampaignBonuses(allocatedNodeIds, targetNodeIds ?? new HashSet<ushort>()) : 0;
+
         var projector = new TreeProjector(cache.ById, treeData, cache.FitSample) { RingScale = Settings.RingScale.Value };
         if (_editorShown && type == ESkillTreeType.Character && treeData is { IsLoaded: true })
         {
@@ -474,7 +575,7 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
         }
         else if (targetNodeIds is { Count: > 0 })
         {
-            DrawTreeOverlay(allocatedNodeIds, targetNodeIds, treeData, projector);
+            DrawTreeOverlay(allocatedNodeIds, targetNodeIds, treeData, projector, ignoredBonuses);
         }
 
         DrawControlPanel(type, treePanel, allocatedNodeIds, targetNodeIds);
@@ -568,7 +669,7 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
         ImGui.End();
     }
 
-    private void DrawTreeOverlay(IReadOnlySet<ushort> allocatedNodeIds, IReadOnlySet<ushort> targetNodeIds, PoeTreeData treeData, TreeProjector projector)
+    private void DrawTreeOverlay(IReadOnlySet<ushort> allocatedNodeIds, IReadOnlySet<ushort> targetNodeIds, PoeTreeData treeData, TreeProjector projector, int ignoredBonuses)
     {
         var wrongNodes = allocatedNodeIds.Except(targetNodeIds).ToHashSet();
         var missingNodes = targetNodeIds.Except(allocatedNodeIds).ToHashSet();
@@ -621,6 +722,11 @@ public class PassiveSkillTreePlanter : BaseSettingsPlugin<PassiveSkillTreePlante
         Graphics.DrawText($"Missing Nodes: {missingNodes.Count}", textPos, Color.Yellow);
         textPos.Y += 20;
         Graphics.DrawText($"Wrong Picked Nodes: {wrongNodes.Count}", textPos, Color.Red);
+        if (ignoredBonuses > 0)
+        {
+            textPos.Y += 20;
+            Graphics.DrawText($"Ignored Campaign Bonuses: {ignoredBonuses}", textPos, Color.Gray);
+        }
     }
 
     private void DrawConnection(PoeTreeData treeData, TreeProjector projector, SkillEdge edge, Color color, float width)

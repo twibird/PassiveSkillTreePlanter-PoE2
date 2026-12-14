@@ -32,6 +32,15 @@ an order the game accepts. Nodes off screen are skipped, so pan the tree and run
 button to stop. By default it leaves the pending changes for you to **Apply**; the *press Apply when done* setting
 changes that.
 
+### Campaign bonuses
+
+Permanent campaign rewards such as *Fire Tattoo of Ngamahu* (+5 Strength or +5% Fire Resistance) show up among your
+allocated passives. They aren't nodes of the passive tree, so by default the plugin ignores them: they aren't
+drawn, counted as wrong, refunded by Operate tree, or saved by "Export current character tree". An allocated passive
+counts as a bonus when it isn't in the tree data, or when its in-game name contains one of the configurable name
+patterns (default `Tattoo`). Nodes that are part of the loaded tree are never filtered. The **Campaign bonuses**
+settings tab lists what's being ignored on your character and why.
+
 ### Path editor
 
 Click nodes to mark them; the plugin finds a short path connecting all of them and can save it into a build.
